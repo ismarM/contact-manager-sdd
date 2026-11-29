@@ -67,7 +67,11 @@ test('pregled glavnih funkcionalnosti', async ({ page }) => {
 
   // 1. Prijava
   await page.goto('/login');
-  await scene(page, 'Contact Manager: skupinski imenik kontaktov. Prijava z Googlom ali z e-naslovom in geslom.', 5000);
+  await scene(
+    page,
+    'Contact Manager: skupinski imenik kontaktov. Prijava z Googlom ali z e-naslovom in geslom.',
+    5000,
+  );
   await signIn(page, { name: 'Ana Novak', email: 'ana@demo.si' });
   await page.getByRole('heading', { level: 1, name: /^(Skupine|Groups)$/ }).waitFor();
   await scene(page, 'Pregled skupin: Ana je lastnica ene skupine in članica druge.', 5000);
@@ -76,7 +80,11 @@ test('pregled glavnih funkcionalnosti', async ({ page }) => {
   await page.getByRole('link', { name: COMPANY, exact: true }).click();
   await page.waitForURL(/\/groups\/[^/]+\/contacts/);
   const group = /\/groups\/([^/]+)/.exec(page.url())![1];
-  await scene(page, 'Seznam kontaktov skupine, razvrščen po priimku, s stranskim menijem za vse funkcije skupine.', 6000);
+  await scene(
+    page,
+    'Seznam kontaktov skupine, razvrščen po priimku, s stranskim menijem za vse funkcije skupine.',
+    6000,
+  );
   await page.mouse.move(640, 400);
   await slowScroll(page, 500);
   await beat(page, 1500);
@@ -97,10 +105,18 @@ test('pregled glavnih funkcionalnosti', async ({ page }) => {
   await page.waitForURL(new RegExp(`/groups/${group}/contacts/[^/]+$`));
   await scene(page, 'Kontakt: osnovni podatki, atributi in značke.', 5000);
   await slowScroll(page, 450, 10);
-  await scene(page, 'Dodatni atributi skupine, povezave, slike in zemljevid so del kartice kontakta.', 5000);
+  await scene(
+    page,
+    'Dodatni atributi skupine, povezave, slike in zemljevid so del kartice kontakta.',
+    5000,
+  );
   await slowScroll(page, 0, 8);
   await page.goto(`${page.url()}/history`);
-  await scene(page, 'Zgodovina kontakta: kdo je kaj spremenil, s primerjavo različic in povrnitvijo.', 6000);
+  await scene(
+    page,
+    'Zgodovina kontakta: kdo je kaj spremenil, s primerjavo različic in povrnitvijo.',
+    6000,
+  );
 
   // 5. Nov kontakt
   await page.goto(`/groups/${group}/contacts`);
@@ -133,13 +149,21 @@ test('pregled glavnih funkcionalnosti', async ({ page }) => {
   }
   await beat(page, 2000);
   await page.getByRole('button', { name: 'Uredi izbrane' }).click();
-  await scene(page, 'Množično urejanje: na vseh izbranih naenkrat dodamo ali odstranimo značke in atribute.', 6000);
+  await scene(
+    page,
+    'Množično urejanje: na vseh izbranih naenkrat dodamo ali odstranimo značke in atribute.',
+    6000,
+  );
   await page.keyboard.press('Escape');
   await beat(page, 1000);
 
   // 7. Revizijska sled
   await page.goto(`/groups/${group}/audit`);
-  await scene(page, 'Revizijska sled skupine: popoln pregled vseh sprememb po uporabnikih in časih.', 6000);
+  await scene(
+    page,
+    'Revizijska sled skupine: popoln pregled vseh sprememb po uporabnikih in časih.',
+    6000,
+  );
 
   // 8. Člani in povabila
   await page.goto(`/groups/${group}/settings`);
@@ -161,15 +185,23 @@ test('pregled glavnih funkcionalnosti', async ({ page }) => {
   await caption(page, 'Iskanje dvojnikov v skupini.');
   await page.getByRole('button', { name: 'Poišči dvojnike' }).click();
   await beat(page, 4000);
-  await page.getByRole('main').getByRole('button', { name: /Primerjaj/ }).first().click();
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: /Primerjaj/ })
+    .first()
+    .click();
   await scene(page, 'Primerjava dvojnikov polje za poljem, nato združitev v en kontakt.', 7000);
 
   // 10. Račun, API ključi
   await page.goto('/account');
   await scene(page, 'Moj račun: profil, jezik in izbira barve.', 5000);
-  await page.getByRole('heading', { name: 'Prijavne metode', exact: true, level: 2 }).scrollIntoViewIfNeeded();
+  await page
+    .getByRole('heading', { name: 'Prijavne metode', exact: true, level: 2 })
+    .scrollIntoViewIfNeeded();
   await scene(page, 'Prijavne metode: Google ali e-naslov z geslom.', 4500);
-  await page.getByRole('heading', { name: 'API ključi', exact: true, level: 2 }).scrollIntoViewIfNeeded();
+  await page
+    .getByRole('heading', { name: 'API ključi', exact: true, level: 2 })
+    .scrollIntoViewIfNeeded();
   await scene(page, 'API ključi za dostop do imenika iz drugih programov.', 5000);
   await page.goto('/api-docs');
   await scene(page, 'Dokumentacija REST vmesnika (OpenAPI).', 6000);
