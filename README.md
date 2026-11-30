@@ -54,6 +54,9 @@ cp .env.firebase.example .env.firebase
 #                                     Firebase → Authentication → Settings → Authorized domains
 # 2. Start (separate Compose project and database: contact-manager-firebase) behind Caddy: https://$SITE_ADDRESS (port 443)
 docker compose --env-file .env --env-file .env.firebase -f compose.yaml -f compose.override.yaml -f compose.firebase.yaml up --build -d --wait
+# Optional: demo data for demouser@feri.si (must already exist in Firebase Auth; the script marks the email verified
+# and creates the group "Poslovni imenik" with ~300 contacts; another user: SEED_EMAIL=... in .env.firebase)
+docker compose --env-file .env --env-file .env.firebase -f compose.yaml -f compose.override.yaml -f compose.firebase.yaml run --rm seed-firebase
 # 3. Stop (-v also drops the data)
 docker compose -p contact-manager-firebase down -v
 ```

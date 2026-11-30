@@ -30,6 +30,26 @@ services:
       backend:
         condition: service_healthy
 
+  # Podatki za predstavitev na ukaz (README): uporabnik SEED_EMAIL dobi potrjen e-naslov in skupino s ~300 kontakti.
+  seed-firebase:
+    image: node:22-alpine
+    profiles: [seed]
+    user: "${FIREBASE_CONTAINER_UID:-1000}:${FIREBASE_CONTAINER_GID:-1000}" # kot zaledje: ključ ostane chmod 600
+    volumes:
+      - ./docker/firebase-demo-seed.mjs:/seed/seed.mjs:ro
+      - ${FIREBASE_SERVICE_ACCOUNT_FILE}:/run/secrets/firebase-admin.json:ro
+    environment:
+      API_URL: http://backend:8080
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
+      FIREBASE_API_KEY: ${FIREBASE_API_KEY}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-admin.json
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      SEED_EMAIL: ${SEED_EMAIL:-demouser@feri.si}
+    command: ["node", "/seed/seed.mjs"]
+    depends_on:
+      backend:
+        condition: service_healthy
+
   # HTTPS (443, 80 za izziv ACME in preusmeritev na HTTPS); potrdila ostanejo v caddy-data.
   caddy:
     image: caddy:2-alpine
