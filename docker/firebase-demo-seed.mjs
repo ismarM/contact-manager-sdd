@@ -211,10 +211,19 @@ const NOTES = [
   'Plačilni rok 30 dni, doslej vedno točen.',
 ];
 
-const ascii = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z]/g, '').toLowerCase();
+const ascii = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-zA-Z]/g, '').toLowerCase();
 const attr = (key, value, type = 'OTHER') => ({ key, type, value });
 const date = (fromYear, toYear) => `${int(fromYear, toYear)}-${pad(int(1, 12))}-${pad(int(1, 28))}`;
-const siPhone = () => `+386 ${pick(['30', '31', '40', '41', '51', '64', '68', '70'])} ${digits(3)} ${digits(3)}`;
+// Telefonske številke morajo prestati libphonenumber isValidNumber (zaledje, PhoneNormalizer): samo resnične
+// predpone in dolžine; preverjeno z Googlovo knjižnico iste različice kot v zaledju.
+const siPhone = () => `+386 ${pick(['30', '31', '40', '41', '51', '64', '68', '70', '71'])} ${digits(3)} ${digits(3)}`;
+const siLandline = () => `+386 ${pick(['1', '2', '3', '4', '5', '7'])} ${int(2, 8)}${digits(2)} ${digits(2)} ${digits(2)}`;
+const FOREIGN_PHONE = {
+  AT: () => `+43 ${pick(['660', '664', '676', '699'])} ${digits(3)} ${digits(4)}`,
+  DE: () => `+49 ${pick(['151', '160', '170', '171', '176'])} ${digits(4)} ${digits(4)}`,
+  IT: () => `+39 ${pick(['320', '333', '338', '347', '348'])} ${digits(3)} ${digits(4)}`,
+  HR: () => `+385 ${pick(['91', '92', '95', '98', '99'])} ${digits(3)} ${digits(4)}`,
+};
 
 function makeContact() {
   const foreign = chance(0.12) ? pick(FOREIGN) : null;
@@ -232,7 +241,7 @@ function makeContact() {
   const contact = { firstName, lastName, country, attributes: [], tags: [] };
   if (company) contact.company = company;
   if (chance(0.9)) contact.email = `${ascii(firstName)}.${ascii(lastName)}${business ? '' : digits(2)}@${domain}`;
-  if (chance(0.8)) contact.phone = foreign ? `${foreign.phone} ${digits(3)} ${digits(4)}` : siPhone();
+  if (chance(0.8)) contact.phone = foreign ? FOREIGN_PHONE[country]() : siPhone();
   if (chance(0.65)) {
     if (foreign) {
       const [street, postalCode, city] = pick(foreign.places);
@@ -258,7 +267,7 @@ function makeContact() {
     }
   } else {
     if (chance(0.45)) a.push(attr('Rojstni dan', date(1950, 2008), 'DATE'));
-    if (chance(0.2)) a.push(attr('Domači telefon', `+386 ${pick(['1', '2', '3', '4', '5', '7'])} ${digits(3)} ${digits(2)} ${digits(2)}`, 'PHONE'));
+    if (chance(0.2)) a.push(attr('Domači telefon', siLandline(), 'PHONE'));
     if (chance(0.15)) a.push(attr('Instagram', `https://www.instagram.com/${ascii(firstName)}.${ascii(lastName)}`, 'URL'));
   }
   if (foreign || chance(0.05)) a.push(attr('Jezik dopisovanja', foreign ? FOREIGN_LANGUAGE[country] : pick(LANGUAGES)));
@@ -275,34 +284,74 @@ function makeContact() {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * Ustvari kontakt; če zaledje kljub vsemu zavrne posamezno polje (VALIDATION_FAILED), to polje izpusti in poskusi
+ * znova, da en neveljaven podatek ne ustavi celotnega zagona.
+ */
+async function createContact(api, groupId, contact) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await api('POST', `/api/groups/${groupId}/contacts`, contact);
+    } catch (error) {
+      const match = /: 400 (\{.*\})$/s.exec(error.message);
+      const body = match ? JSON.parse(match[1]) : null;
+      if (body?.code !== 'VALIDATION_FAILED' || !body.errors?.length) throw error;
+      const drop = new Set();
+      for (const { field } of body.errors) {
+        const attribute = /^attributes\[(\d+)\]/.exec(field);
+        if (attribute) drop.add(Number(attribute[1]));
+        else if (field.startsWith('addressParts')) delete contact.addressParts;
+        else if (['phone', 'email', 'company', 'tags'].includes(field.split(/[.[]/)[0])) delete contact[field.split(/[.[]/)[0]];
+        else throw error;
+      }
+      if (drop.size > 0) contact.attributes = contact.attributes.filter((_, i) => !drop.has(i));
+      console.warn(`  ${contact.firstName} ${contact.lastName}: izpuščeno ${body.errors.map((e) => e.field).join(', ')}`);
+    }
+  }
+  throw new Error(`kontakta ${contact.firstName} ${contact.lastName} ni bilo mogoče ustvariti`);
+}
+
 async function main() {
   const uid = await prepareUser();
   const api = client(await signInAs(uid));
   await api('PUT', '/api/me', { language: 'sl', theme: null });
 
-  const existing = await api('GET', '/api/groups');
-  if (JSON.stringify(existing).includes(`"${GROUP_TITLE}"`)) {
-    console.log(`Skupina »${GROUP_TITLE}« za ${EMAIL} že obstaja – nič ni spremenjeno.`);
-    return;
+  // Nadaljevanje: obstoječa skupina (npr. po prekinjenem zagonu) se dopolni do CONTACT_COUNT kontaktov.
+  const found = await api('GET', `/api/groups?q=${encodeURIComponent(GROUP_TITLE)}&page=0&size=50`);
+  let group = found.items.find((g) => g.title === GROUP_TITLE && g.role === 'OWNER');
+  if (!group) {
+    group = await api('POST', '/api/groups', {
+      title: GROUP_TITLE,
+      description: 'Stranke, partnerji, dobavitelji in osebni kontakti',
+      color: 'tinta',
+    });
   }
 
-  const group = await api('POST', '/api/groups', {
-    title: GROUP_TITLE,
-    description: 'Stranke, partnerji, dobavitelji in osebni kontakti',
-    color: 'tinta',
-  });
+  const existing = new Set();
+  for (let page = 0; ; page++) {
+    const result = await api('GET', `/api/groups/${group.id}/contacts?page=${page}&size=25`);
+    for (const item of result.items) existing.add(item.displayName);
+    if ((page + 1) * 25 >= result.total) break;
+  }
+  if (existing.size >= CONTACT_COUNT) {
+    console.log(`Skupina »${GROUP_TITLE}« za ${EMAIL} že ima ${existing.size} kontaktov – nič ni spremenjeno.`);
+    return;
+  }
+  if (existing.size > 0) console.log(`Skupina »${GROUP_TITLE}« že obstaja (${existing.size} kontaktov) – dopolnjujem.`);
+
   const seen = new Set();
-  let created = 0;
-  while (created < CONTACT_COUNT) {
+  let total = existing.size;
+  while (total < CONTACT_COUNT) {
     const contact = makeContact();
-    const name = `${contact.firstName} ${contact.lastName} ${contact.company ?? ''}`;
+    const name = `${contact.firstName} ${contact.lastName}`;
     if (seen.has(name)) continue; // brez nenamernih dvojnikov
     seen.add(name);
-    await api('POST', `/api/groups/${group.id}/contacts`, contact);
-    created++;
-    if (created % 50 === 0) console.log(`  ${created}/${CONTACT_COUNT} kontaktov`);
+    if ([...existing].some((n) => n.includes(contact.firstName) && n.includes(contact.lastName))) continue;
+    await createContact(api, group.id, contact);
+    total++;
+    if (total % 50 === 0) console.log(`  ${total}/${CONTACT_COUNT} kontaktov`);
   }
-  console.log(`Pripravljeno: ${EMAIL} ima skupino »${GROUP_TITLE}« s ${created} kontakti.`);
+  console.log(`Pripravljeno: ${EMAIL} ima skupino »${GROUP_TITLE}« s ${total} kontakti.`);
 }
 
 main().catch((error) => {
